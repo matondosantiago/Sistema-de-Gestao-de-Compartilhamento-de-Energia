@@ -1,0 +1,18 @@
+server:
+  port: 8080
+spring:
+  application:
+    name: coordinator
+  mongodb:
+    uri: ${MONGO_URI:mongodb://localhost:27017/energy_coordinator}
+  data:
+    mongodb:
+      auto-index-creation: true
+  kafka:
+    bootstrap-servers: ${KAFKA_SERVERS:localhost:9092}
+    consumer:
+      auto-offset-reset: earliest
+energy:
+  cycle-ms: 5000            # um ciclo real = um intervalo simulado
+  interval-hours: 1    # duração simulada do intervalo (1h)
+  node-timeout: 8s

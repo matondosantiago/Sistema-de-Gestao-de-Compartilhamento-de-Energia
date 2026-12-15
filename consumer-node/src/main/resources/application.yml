@@ -1,0 +1,21 @@
+server:
+  port: 8080
+spring:
+  application:
+    name: consumer-node
+  mongodb:
+    uri: ${MONGO_URI:mongodb://localhost:27017/energy_consumer-node}
+  data:
+    mongodb:
+      auto-index-creation: true
+  kafka:
+    bootstrap-servers: ${KAFKA_SERVERS:localhost:9092}
+    consumer:
+      auto-offset-reset: earliest
+node:
+  id: ${NODE_ID:node-local}
+  name: ${NODE_NAME:Nó local}
+  profile: ${NODE_PROFILE:empty}
+energy:
+  interval-hours: 1
+  seconds-per-hour: 20

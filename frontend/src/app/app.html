@@ -1,0 +1,190 @@
+<header>
+  <h1>Comunidade energética</h1>
+  <p>
+    Hora simulada: <b>{{ node()?.hour ?? '–' }}h</b>.
+    Coordenador <b [class.bad]="!network()">{{ network() ? 'ligado' : 'sem resposta' }}</b>.
+    Central <b [class.bad]="!centralUp()">{{ centralUp() ? 'disponível' : 'indisponível' }}</b>.
+  </p>
+</header>
+
+<section>
+  <h2>Balanço da rede</h2>
+  @if (plan(); as p) {
+    <p>Produzido <b>{{ p.surplusKwh | number:'1.0-2' }} kWh</b>, consumido <b>{{ p.deficitKwh | number:'1.0-2' }} kWh</b>,
+      <span [class.bad]="p.unmetKwh > 0"><b>por satisfazer {{ p.unmetKwh | number:'1.0-2' }} kWh</b></span> (intervalo de 1h).</p>
+  }
+
+  <div class="scroll">
+    <table>
+      <thead>
+        <tr>
+          <th>Unidade</th>
+          <th>Produção</th>
+          <th>Consumo</th>
+          <th>Balanço local</th>
+          <th>Bateria / Vizinhos</th>
+          <th>Da Central</th>
+          <th>Por satisfazer</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (r of summaryRows(); track r.id) {
+          <tr [class.on]="r.id === selected()" [class.off]="!r.available" (click)="select(r.id)" style="cursor:pointer">
+            <td><b>{{ r.name }}</b>@if (!r.available) { <span class="bad"> (indisponível)</span> }</td>
+            <td>{{ r.prodKwh | number:'1.2-2' }} kWh ({{ r.production | number:'1.0-2' }} kW)</td>
+            <td>{{ r.consKwh | number:'1.2-2' }} kWh ({{ r.consumption | number:'1.0-2' }} kW)</td>
+            <td [class.bad]="r.balKwh < 0">
+              <b>{{ r.balKwh > 0 ? '+' : '' }}{{ r.balKwh | number:'1.2-2' }} kWh</b>
+            </td>
+            <td>
+              Bateria: {{ r.fromBatteryKwh | number:'1.2-2' }} | Vizinhos: {{ r.fromPeersKwh | number:'1.2-2' }} kWh
+            </td>
+            <td><b>{{ r.fromCentralKwh | number:'1.2-2' }} kWh</b></td>
+            <td [class.bad]="r.unmetKwh > 0"><b>{{ r.unmetKwh | number:'1.2-2' }} kWh</b></td>
+          </tr>
+        } @empty {
+          <tr><td colspan="7">Ainda não há nós ligados. Aguarde alguns segundos depois de iniciar o Docker.</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+
+  <div class="balance" style="margin-top: 12px;">
+    @for (r of balances(); track r.id) {
+      <button class="row" [class.on]="r.id === selected()" [class.down]="!r.available" (click)="select(r.id)">
+        <span>{{ r.name }}@if (!r.available) { (indisponível) }</span>
+        <span class="axis">
+          <i [class.surplus]="r.balance >= 0" [class.deficit]="r.balance < 0" [style.width.%]="r.width"></i>
+        </span>
+        <span class="num">{{ r.balance > 0 ? '+' : '' }}{{ r.balance | number:'1.0-2' }} kW</span>
+      </button>
+    }
+  </div>
+</section>
+
+@if (error()) { <p class="alert" role="alert">{{ error() }}</p> }
+
+<div class="columns">
+  <section>
+    @if (node(); as n) {
+      <h2>{{ n.name }}</h2>
+      <p>Produz {{ n.productionKw | number:'1.0-2' }} kW, consome {{ n.consumptionKw | number:'1.0-2' }} kW,
+        bateria {{ n.storedKwh | number:'1.0-2' }} de {{ n.capacityKwh | number:'1.0-2' }} kWh.</p>
+      @if (n.unavailablePeers.length) { <p class="bad">Aviso recebido: {{ n.unavailablePeers.join(', ') }} indisponível.</p> }
+      <div class="scroll">
+        <table>
+          <thead><tr><th>Dispositivo</th><th>Tipo</th><th>Valores</th><th>Estado</th><th></th></tr></thead>
+          <tbody>
+            @for (d of n.devices; track d.id) {
+              <tr [class.off]="d.status !== 'ACTIVE'">
+                <td>{{ d.name }}</td>
+                <td>{{ types[d.type] }}</td>
+                <td>
+                  @switch (d.type) {
+                    @case ('CONSUMER') { {{ d.powerKw }} kW, prioridade {{ d.priority }}, {{ d.startHour }}h–{{ d.endHour }}h }
+                    @case ('PRODUCER') { {{ d.currentKw }} de {{ d.powerKw }} kW }
+                    @case ('STORAGE') { {{ d.storedKwh | number:'1.0-2' }} / {{ d.capacityKwh }} kWh, reserva {{ d.minReserveKwh }} }
+                  }
+                </td>
+                <td>{{ statuses[d.status] }}</td>
+                <td class="actions">
+                  <button (click)="toggle(d)">{{ d.status === 'ACTIVE' ? 'Desligar' : 'Activar' }}</button>
+                  <button (click)="unavailable(d)">Avariar</button>
+                  <button (click)="edit(d)">Editar</button>
+                  <button (click)="remove(d)">Remover</button>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+
+      <h3>{{ editing ? 'Editar dispositivo' : 'Adicionar dispositivo' }}</h3>
+      <form (ngSubmit)="submit()">
+        <label>Nome <input name="name" [(ngModel)]="form.name" required></label>
+        <label>Tipo
+          <select name="type" [(ngModel)]="form.type">
+            <option value="CONSUMER">Consumo</option><option value="PRODUCER">Produção</option><option value="STORAGE">Armazenamento</option>
+          </select>
+        </label>
+        @if (form.type !== 'STORAGE') {
+          <label>{{ form.type === 'CONSUMER' ? 'Potência (kW)' : 'Capacidade (kW)' }} <input type="number" step="any" min="0" name="powerKw" [(ngModel)]="form.powerKw"></label>
+          <label>Das (h) <input type="number" min="0" max="23" name="startHour" [(ngModel)]="form.startHour"></label>
+          <label>Até (h) <input type="number" min="0" max="24" name="endHour" [(ngModel)]="form.endHour"></label>
+        }
+        @if (form.type === 'PRODUCER') {
+          <label>Produção actual (kW) <input type="number" step="any" min="0" name="currentKw" [(ngModel)]="form.currentKw"></label>
+        }
+        @if (form.type === 'CONSUMER') {
+          <label>Prioridade (1 é a mais alta) <input type="number" min="1" max="5" name="priority" [(ngModel)]="form.priority"></label>
+          <label>Factor de utilização (0 a 1) <input type="number" step="0.1" min="0" max="1" name="dutyFactor" [(ngModel)]="form.dutyFactor"></label>
+        }
+        @if (form.type === 'STORAGE') {
+          <label>Capacidade (kWh) <input type="number" step="any" min="0" name="capacityKwh" [(ngModel)]="form.capacityKwh"></label>
+          <label>Armazenado (kWh) <input type="number" step="any" min="0" name="storedKwh" [(ngModel)]="form.storedKwh"></label>
+          <label>Reserva mínima (kWh) <input type="number" step="any" min="0" name="minReserveKwh" [(ngModel)]="form.minReserveKwh"></label>
+          <label>Limite de carga (kW) <input type="number" step="any" min="0" name="maxChargeKw" [(ngModel)]="form.maxChargeKw"></label>
+          <label>Limite de descarga (kW) <input type="number" step="any" min="0" name="maxDischargeKw" [(ngModel)]="form.maxDischargeKw"></label>
+        }
+        <div class="actions">
+          <button type="submit" class="primary" [disabled]="!form.name">{{ editing ? 'Guardar' : 'Adicionar' }}</button>
+          @if (editing) { <button type="button" (click)="cancel()">Cancelar</button> }
+        </div>
+      </form>
+    } @else {
+      <h2>{{ selected() }}</h2>
+      <p>Este nó não responde. Se foi parado, inicie-o outra vez ou retire-o da rede.</p>
+      <button (click)="forget(selected())">Retirar da rede</button>
+    }
+  </section>
+
+  <aside>
+    <h2>Alocação actual</h2>
+    @for (a of plan()?.nodes; track a.nodeId) {
+      <p><b>{{ a.name }}</b>: bateria {{ a.fromBatteryKwh | number:'1.0-2' }}, vizinhos {{ a.fromPeersKwh | number:'1.0-2' }},
+        central {{ a.fromCentralKwh | number:'1.0-2' }}, partilha {{ a.sharedKwh | number:'1.0-2' }} kWh.
+        @for (u of a.unmet; track $index) { <span class="bad">Sem energia: {{ u.name }} ({{ u.kwh | number:'1.0-2' }} kWh). </span> }
+      </p>
+    }
+    <h3>Fluxos de energia no ciclo</h3>
+    <ul>
+      @for (f of flows(); track $index) {
+        <li>
+          @if (f.central) { <b>[Central]</b> }
+          {{ f.from }} → <b>{{ f.to }}</b>: <b>{{ f.kwh | number:'1.2-2' }} kWh</b>
+        </li>
+      } @empty {
+        <li>Sem transferências externas neste ciclo.</li>
+      }
+    </ul>
+    
+    <h2>Central de produção e reserva</h2>
+    @if (central(); as c) {
+      <p>Reserva actual: {{ c.storedKwh | number:'1.0-2' }} de {{ c.storageCapacityKwh }} kWh.</p>
+    }
+    @if (centralForm; as f) {
+      <form (ngSubmit)="saveCentral()">
+        <label>Capacidade de produção (kW) <input type="number" step="any" name="pc" [(ngModel)]="f.productionCapacityKw"></label>
+        <label>Produção actual (kW) <input type="number" step="any" name="p" [(ngModel)]="f.productionKw"></label>
+        <label>Capacidade da reserva (kWh) <input type="number" step="any" name="sc" [(ngModel)]="f.storageCapacityKwh"></label>
+        <label>Energia armazenada (kWh) <input type="number" step="any" name="s" [(ngModel)]="f.storedKwh"></label>
+        <label>Reserva mínima (kWh) <input type="number" step="any" name="r" [(ngModel)]="f.minReserveKwh"></label>
+        <label>Limite de fornecimento (kW) <input type="number" step="any" name="l" [(ngModel)]="f.supplyLimitKw"></label>
+        <div class="actions"><button type="submit" class="primary">Guardar central</button></div>
+      </form>
+    }
+  </aside>
+</div>
+
+<section>
+  <h2>Registo de operações</h2>
+  <div class="scroll log">
+    <table>
+      <tbody>
+        @for (o of network()?.operations; track o.id) {
+          <tr><td>{{ o.at | date:'HH:mm:ss' }}</td><td>{{ o.type }}</td><td>{{ o.source }}</td><td>{{ o.message }}</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+</section>

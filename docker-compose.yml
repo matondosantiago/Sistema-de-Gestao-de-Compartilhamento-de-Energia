@@ -1,0 +1,102 @@
+name: energy-share
+
+x-env: &env
+  KAFKA_SERVERS: kafka:9092
+
+x-node: &node
+  image: energy-share/consumer-node
+  depends_on:
+    kafka: { condition: service_healthy }
+    mongo: { condition: service_healthy }
+  restart: unless-stopped
+  mem_limit: 384m
+
+services:
+  kafka:
+    image: apache/kafka:4.1.1
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list"]
+      interval: 10s
+      timeout: 10s
+      retries: 15
+
+  mongo:
+    image: mongo:8.0
+    volumes: [mongo-data:/data/db]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 5s
+      retries: 20
+    ports:
+      - "127.0.0.1:27017:27017"
+
+  coordinator:
+    build: { context: ., args: { MODULE: coordinator } }
+    image: energy-share/coordinator
+    environment: { <<: *env, MONGO_URI: "mongodb://mongo:27017/energy_coordinator" }
+    ports: ["127.0.0.1:8090:8080"]
+    depends_on: &infra
+      kafka: { condition: service_healthy }
+      mongo: { condition: service_healthy }
+    restart: unless-stopped
+    mem_limit: 512m
+
+  central:
+    build: { context: ., args: { MODULE: central } }
+    image: energy-share/central
+    environment: { <<: *env, MONGO_URI: "mongodb://mongo:27017/energy_central" }
+    ports: ["127.0.0.1:8091:8080"]
+    depends_on: *infra
+    restart: unless-stopped
+    mem_limit: 384m
+
+  node-casa:
+    <<: *node
+    ports: ["127.0.0.1:8081:8080"]
+    build: { context: ., args: { MODULE: consumer-node } }
+    environment:
+      <<: *env
+      NODE_ID: node-casa
+      NODE_NAME: Residência
+      NODE_PROFILE: casa
+      MONGO_URI: mongodb://mongo:27017/energy_node-casa
+
+  node-escola:
+    <<: *node
+    pull_policy: never
+    environment:
+      <<: *env
+      NODE_ID: node-escola
+      NODE_NAME: Escola
+      NODE_PROFILE: escola
+      MONGO_URI: mongodb://mongo:27017/energy_node-escola
+
+  node-saude:
+    <<: *node
+    pull_policy: never
+    environment:
+      <<: *env
+      NODE_ID: node-saude
+      NODE_NAME: Centro de saúde
+      NODE_PROFILE: saude
+      MONGO_URI: mongodb://mongo:27017/energy_node-saude
+
+  frontend:
+    build: ./frontend
+    image: energy-share/frontend
+    ports: ["127.0.0.1:4200:80"]
+    depends_on: [coordinator, central]
+    restart: unless-stopped
+
+volumes:
+  mongo-data:

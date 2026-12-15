@@ -1,0 +1,15 @@
+server:
+  port: 8080
+spring:
+  application:
+    name: central
+  mongodb:
+    uri: ${MONGO_URI:mongodb://localhost:27017/energy_central}
+  data:
+    mongodb:
+      auto-index-creation: true
+  kafka:
+    bootstrap-servers: ${KAFKA_SERVERS:localhost:9092}
+    consumer:
+      auto-offset-reset: earliest
+
